@@ -14,13 +14,12 @@ import (
 
 func main() {
 	// Conexão com o banco de dados
-	err := database.Conectar()
-	if err != nil {
-		fmt.Printf("Aviso: Falha ao conectar ao banco (%v)\n", err)
-	} else {
-		defer database.Fechar()
-	}
-
+    if err := database.Conectar(); err != nil {
+        fmt.Println("Erro fatal ao conectar no banco:", err)
+        return
+    }
+    fmt.Println("Banco conectado com sucesso!")
+	
 	r := chi.NewRouter()
 
 	r.Use(middleware.Logger)

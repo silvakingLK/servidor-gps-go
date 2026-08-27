@@ -3,13 +3,14 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"backend-gps/internal/database"
 	"backend-gps/internal/models"
 )
 
-// CriarAtividade insere um novo treino no PostgreSQL
+// CriarAtividade insere um novo treino e sua rota GPS no PostgreSQL com PostGIS
 func CriarAtividade(w http.ResponseWriter, r *http.Request) {
 	var novaAtividade models.Atividade
 
@@ -21,10 +22,24 @@ func CriarAtividade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Query SQL de inserção retornando o ID gerado pelo banco
+	// Monta a string WKT (Well-Known Text) para o PostGIS se houver pontos de GPS
+	var wktLine interface{} = nil
+	if len(novaAtividade.Pontos) > 0 {
+		var pontosStr string
+		for i, p := range novaAtividade.Pontos {
+			if i > 0 {
+				pontosStr += ", "
+			}
+			// Atenção ao padrão WKT do PostGIS: primeiro a Longitude (X) e depois a Latitude (Y)
+			pontosStr += fmt.Sprintf("%f %f", p.Longitude, p.Latitude)
+		}
+		wktLine = fmt.Sprintf("LINESTRING(%s)", pontosStr)
+	}
+
+	// Query SQL incluindo a conversão da rota para geometria PostGIS (SRID 4326)
 	query := `
-		INSERT INTO atividades (titulo, tipo, distancia_metros)
-		VALUES ($1, $2, $3)
+		INSERT INTO atividades (titulo, tipo, distancia_metros, rota)
+		VALUES ($1, $2, $3, ST_GeomFromText($4, 4326))
 		RETURNING id;
 	`
 
@@ -35,22 +50,22 @@ func CriarAtividade(w http.ResponseWriter, r *http.Request) {
 		novaAtividade.Titulo,
 		novaAtividade.Tipo,
 		novaAtividade.Distancia,
+		wktLine,
 	).Scan(&idGerado)
 
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(`{"erro": "Falha ao salvar no banco de dados"}`))
+		w.Write([]byte(fmt.Sprintf(`{"erro": "Falha ao salvar no banco: %s"}`, err.Error())))
 		return
 	}
 
-	// Atribui o ID real do banco
 	novaAtividade.ID = idGerado
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"mensagem": "Atividade salva com sucesso",
+		"mensagem": "Atividade e rota salvas com sucesso",
 		"id":       idGerado,
 		"titulo":   novaAtividade.Titulo,
 		"tipo":     novaAtividade.Tipo,

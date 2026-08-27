@@ -1,13 +1,9 @@
 package models
 
-import "time"
-
-// PontoGPS representa uma coordenada enviada pelo app Flutter
+// PontoGPS representa uma coordenada geográfica enviada pelo app Android
 type PontoGPS struct {
-	Latitude  float64   `json:"latitude"`
-	Longitude float64   `json:"longitude"`
-	Altitude  float64   `json:"altitude"`
-	DataHora  time.Time `json:"data_hora"`
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
 }
 
 // Atividade representa um treino ou percurso gravado

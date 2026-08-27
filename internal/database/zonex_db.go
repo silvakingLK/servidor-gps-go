@@ -12,7 +12,7 @@ var Pool *pgxpool.Pool
 
 // Conectar inicializa o pool de conexões com o PostgreSQL
 func Conectar() error {
-	dbURL := "postgres://postgres:postgrespassword@localhost:5432/gps_db?sslmode=disable"
+	dbURL := "postgres://postgres:206077@localhost:5432/zonex_db?sslmode=disable"
 
 	if envURL := os.Getenv("DATABASE_URL"); envURL != "" {
 		dbURL = envURL
