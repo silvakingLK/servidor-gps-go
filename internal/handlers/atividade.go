@@ -10,7 +10,7 @@ import (
 	"backend-gps/internal/models"
 )
 
-// CriarAtividade insere um novo treino e sua rota GPS no PostgreSQL com PostGIS
+// CriarAtividade insere um novo treino, grava a rota GPS e conquista os territórios correspondentes
 func CriarAtividade(w http.ResponseWriter, r *http.Request) {
 	var novaAtividade models.Atividade
 
@@ -30,14 +30,14 @@ func CriarAtividade(w http.ResponseWriter, r *http.Request) {
 			if i > 0 {
 				pontosStr += ", "
 			}
-			// Atenção ao padrão WKT do PostGIS: primeiro a Longitude (X) e depois a Latitude (Y)
+			// Atenção ao WKT: primeiro Longitude (X), depois Latitude (Y)
 			pontosStr += fmt.Sprintf("%f %f", p.Longitude, p.Latitude)
 		}
 		wktLine = fmt.Sprintf("LINESTRING(%s)", pontosStr)
 	}
 
-	// Query SQL incluindo a conversão da rota para geometria PostGIS (SRID 4326)
-	query := `
+	// 1. Salva a atividade e a rota no banco
+	queryAtividade := `
 		INSERT INTO atividades (titulo, tipo, distancia_metros, rota)
 		VALUES ($1, $2, $3, ST_GeomFromText($4, 4326))
 		RETURNING id;
@@ -46,7 +46,7 @@ func CriarAtividade(w http.ResponseWriter, r *http.Request) {
 	var idGerado int
 	err = database.Pool.QueryRow(
 		context.Background(),
-		query,
+		queryAtividade,
 		novaAtividade.Titulo,
 		novaAtividade.Tipo,
 		novaAtividade.Distancia,
@@ -56,19 +56,36 @@ func CriarAtividade(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(fmt.Sprintf(`{"erro": "Falha ao salvar no banco: %s"}`, err.Error())))
+		w.Write([]byte(fmt.Sprintf(`{"erro": "Falha ao salvar atividade: %s"}`, err.Error())))
 		return
+	}
+
+	// 2. MÁGICA DO POSTGIS: Conquista os hexágonos que cruzam com a rota da atividade recém-criada!
+	queryConquista := `
+		UPDATE hexagonos
+		SET dono = 'Lincoln' -- Aqui depois podemos colocar o ID/Nome dinâmico do usuário logado
+		WHERE id IN (
+			SELECT h.id
+			FROM hexagonos h
+			JOIN atividades a ON a.id = $1
+			WHERE ST_Intersects(h.geometria, a.rota)
+		);
+	`
+	_, err = database.Pool.Exec(context.Background(), queryConquista, idGerado)
+	if err != nil {
+		// Apenas logamos o erro se houver falha na conquista, mas mantemos a atividade salva
+		fmt.Printf("Erro ao conquistar territórios: %v\n", err)
 	}
 
 	novaAtividade.ID = idGerado
 
+	// Resposta de sucesso para o app
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"mensagem": "Atividade e rota salvas com sucesso",
+		"mensagem": "Atividade salva e territórios conquistados com sucesso!",
 		"id":       idGerado,
 		"titulo":   novaAtividade.Titulo,
-		"tipo":     novaAtividade.Tipo,
 	})
 }
 
